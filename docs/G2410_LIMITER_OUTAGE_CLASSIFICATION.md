@@ -1,6 +1,6 @@
 # G2.4.10 — Rate limiter outage classification (development-only)
 
-**Status:** source changes and regression checks committed to `dev/g2-4-auth-security-hardening`; **maintainer TypeScript/smoke validation pending**. No main merge, deployment, email, migration or paid service.
+**Status:** maintainer reports **ALL PASS** for G2.4.10 TypeScript and regression/smoke tests (2026-12-02). Actual localhost HTTP 503/429 probe added; **functional run pending**. No main merge, deployment, email, migration or paid service.
 
 ## Fault found
 
@@ -39,3 +39,74 @@ The above are regression/source-level tests, **not** proof of HTTP 503 behavior 
 - Trusted upstream network identity and per-network limits.
 - Full browser fragment removal check and account-enumeration review.
 - Reconcile branch with main only after the security gates are complete.
+
+## G2.4.10 controlled local HTTP functional gate (not yet run)
+
+This gate uses the existing local-only `/api/learner-verify-token` endpoint. It does not change the database, introduce an in-app test backdoor, stop PostgreSQL, or send any email. It sends **invalid disposable tokens only**, so no existing learner is verified. The 429 phase writes **11 hashed security counter increments** for one random identifier in the already-present local table; these expire under the existing counter retention policy. Both phases are capped at 15-second request timeouts.
+
+**Prerequisites:** dedicated `kasa_academy_dev` PostgreSQL database with user `kasa_dev`, `.env.local` retaining normal local `PAYLOAD_SECRET` and distinct `G24_RATE_LIMIT_SECRET`. Do not run this test against public hosting, Neon, or a shared developer database. Use localhost with no other auth tests concurrently.
+
+### Step A — validate source checks
+
+```powershell
+cd C:\Users\User\kasa-learning-academy
+git status --short
+git pull --ff-only origin dev/g2-4-auth-security-hardening
+.\node_modules\.bin\tsc.cmd --noEmit
+node --test tests/g2410-limiter-outage-semantics.test.mjs tests/g2410-http-probe-guardrails.test.mjs
+npm.cmd run test:smoke
+```
+
+### Step B — deliberately invalid secret in **server only** (503)
+
+Stop any running Next.js dev instance with Ctrl+C. In **terminal 1**, start a local server with a deliberately invalid security-counter secret. It must override the normal `.env.local` value **in this process only**:
+
+```powershell
+cd C:\Users\User\kasa-learning-academy
+$env:G24_ENABLE_LOCAL_RATE_LIMIT = 'yes'
+$env:G24_RATE_LIMIT_SECRET = 'invalid'
+npm.cmd run dev -- --hostname 127.0.0.1 --port 3000
+```
+
+In **terminal 2**, run the bounded probe using the normal secret from `.env.local`. Do not paste or print the secret.
+
+```powershell
+cd C:\Users\User\kasa-learning-academy
+$env:G2410_ALLOW_LOCAL_HTTP_TEST = 'yes'
+$env:G24_ENABLE_LOCAL_RATE_LIMIT = 'yes'
+try {
+  node --env-file=.env.local --import tsx scripts/test-g2410-http-outage.ts unavailable
+} finally {
+  Remove-Item Env:G2410_ALLOW_LOCAL_HTTP_TEST,Env:G24_ENABLE_LOCAL_RATE_LIMIT -ErrorAction SilentlyContinue
+}
+```
+
+Expect `PASS: invalid local security configuration fails closed with HTTP 503`. If 429 or 400 appears, do not treat it as pass.
+
+### Step C — restore normal server secret and test real throttling (429)
+
+**Stop terminal 1 server with Ctrl+C**, restore the original server environment **without replacing or printing the secret**, and restart Next.js. `.env.local` supplies the normal secret.
+
+```powershell
+Remove-Item Env:G24_RATE_LIMIT_SECRET -ErrorAction SilentlyContinue
+$env:G24_ENABLE_LOCAL_RATE_LIMIT = 'yes'
+npm.cmd run dev -- --hostname 127.0.0.1 --port 3000
+```
+
+In terminal 2, run:
+
+```powershell
+$env:G2410_ALLOW_LOCAL_HTTP_TEST = 'yes'
+$env:G24_ENABLE_LOCAL_RATE_LIMIT = 'yes'
+try {
+  node --env-file=.env.local --import tsx scripts/test-g2410-http-outage.ts limited
+} finally {
+  Remove-Item Env:G2410_ALLOW_LOCAL_HTTP_TEST,Env:G24_ENABLE_LOCAL_RATE_LIMIT -ErrorAction SilentlyContinue
+}
+```
+
+Expect 10 invalid tokens rejected normally with `HTTP 400`, followed by `HTTP 429` and a valid bounded Retry-After on the 11th request. Never share actual tokens, secrets, or connection URLs. The probe prints only aggregate PASS information.
+
+**Run no other G24 rate-limit tests during these phases.** This test validates HTTP behavior through the local verification route, not all Payload auth endpoints or real network-IP attribution. If it fails, do not adjust database state or weaken security guards. Share only sanitized terminal output.
+
+After the test, stop the test server and remove the temporary `G24_ENABLE_LOCAL_RATE_LIMIT` session flag if appropriate. Public registration stays closed.
