@@ -46,3 +46,10 @@ test('local verification distinguishes backend outage and real token throttling'
   assert.match(route, /status: 429, headers: \{ 'Retry-After': String\(decision\.retryAfterSeconds\) \}/)
   assert.doesNotMatch(route, /console\.(log|warn|error)/)
 })
+
+test('verification UI explains infrastructure outage without claiming a bad token', async () => {
+  const ui = await read('src/components/LearnerAccount.tsx')
+  assert.match(ui, /response\.status === 503 \? 'Email verification is temporarily unavailable/)
+  assert.match(ui, /response\.status === 429 \? 'Too many verification attempts/)
+  assert.match(ui, /'This verification link is invalid or expired\.'/)
+})
