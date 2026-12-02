@@ -11,7 +11,9 @@ import config from '@/payload.config'
  * Authenticated identity and trusted proxy integration remain separate gates.
  */
 export type AuthLimitPurpose = 'signup' | 'login' | 'forgot-password' | 'reset-password' | 'verify-email'
-export type AuthLimitDecision = { allowed: boolean; retryAfterSeconds: number }
+export type AuthLimitDecision =
+  | { allowed: true; retryAfterSeconds: 0; reason: 'allowed' }
+  | { allowed: false; retryAfterSeconds: number; reason: 'limited' | 'unavailable' }
 export type AuthLimitIdentity = { purpose: AuthLimitPurpose; account?: string; trustedClientIp?: string }
 const settings: Record<AuthLimitPurpose, { windowSeconds: number; max: number }> = {
   signup: { windowSeconds: 3600, max: 5 },
@@ -29,7 +31,7 @@ const networkSettings: Record<AuthLimitPurpose, number> = {
   'reset-password': 30,
   'verify-email': 30,
 }
-const deny: AuthLimitDecision = { allowed: false, retryAfterSeconds: 60 }
+const deny: AuthLimitDecision = { allowed: false, retryAfterSeconds: 60, reason: 'unavailable' }
 
 function digest(purpose: AuthLimitPurpose, kind: 'account' | 'ip', value: string, secret: string) {
   return createHmac('sha256', secret).update('kasa:g24:v1\0').update(purpose).update('\0')
@@ -96,7 +98,8 @@ export async function checkLocalAuthRateLimit(identity: AuthLimitIdentity): Prom
         retryAfterSeconds = Math.max(retryAfterSeconds, Number(record.retry_seconds) || 60)
       }
     }
-    return { allowed: permitted, retryAfterSeconds: permitted ? 0 : Math.min(3600, Math.max(1, Math.ceil(retryAfterSeconds))) }
+    if (permitted) return { allowed: true, retryAfterSeconds: 0, reason: 'allowed' }
+    return { allowed: false, retryAfterSeconds: Math.min(3600, Math.max(1, Math.ceil(retryAfterSeconds))), reason: 'limited' }
   } catch {
     // Never bypass throttling on database failures.
     return deny
