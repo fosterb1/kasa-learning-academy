@@ -148,8 +148,15 @@ export function LearnerVerify() {
     if (busy || !token) return
     setBusy(true)
     try {
-      const {ok} = await jsonRequest('/api/learner-verify-token', { method:'POST',body:JSON.stringify({ token }) })
-      setMessage(ok ? 'Email verified. You may now sign in.' : 'This verification link is invalid or expired.')
+      const response = await fetch('/api/learner-verify-token', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      })
+      setMessage(response.ok ? 'Email verified. You may now sign in.' :
+        response.status === 503 ? 'Email verification is temporarily unavailable. Please try again later.' :
+        response.status === 429 ? 'Too many verification attempts. Please try again later.' :
+        'This verification link is invalid or expired.')
     } catch {setMessage('Unable to verify. Please retry.')}
     finally {setBusy(false)}
   }
