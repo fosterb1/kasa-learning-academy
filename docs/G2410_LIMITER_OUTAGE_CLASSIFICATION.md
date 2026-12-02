@@ -110,3 +110,14 @@ Expect 10 invalid tokens rejected normally with `HTTP 400`, followed by `HTTP 42
 **Run no other G24 rate-limit tests during these phases.** This test validates HTTP behavior through the local verification route, not all Payload auth endpoints or real network-IP attribution. If it fails, do not adjust database state or weaken security guards. Share only sanitized terminal output.
 
 After the test, stop the test server and remove the temporary `G24_ENABLE_LOCAL_RATE_LIMIT` session flag if appropriate. Public registration stays closed.
+
+## Functional test completion — 2026-12-02
+
+Maintainer reports **ALL PASS** after isolating the HTTP test server's environment from the deliberately invalid limiter-secret phase.
+
+- Source/TypeScript and smoke tests: reported PASS.
+- Standalone PostgreSQL limiter with unique disposable `verify-email` identifier: returned `{ "allowed": true, "retryAfterSeconds": 0, "reason": "allowed" }`.
+- Localhost deliberately invalid limiter configuration: previously reported HTTP **503 PASS**.
+- After restarting the local Next.js server with the valid dedicated-local secret: maintainer reports HTTP **429 phase ALL PASS** (10 invalid token attempts returned 400; 11th returned 429 with bounded `Retry-After`, per test assertions). Exact final terminal output was not pasted, so this is recorded as maintainer-reported, not independently reproduced in the assistant environment.
+
+**Gate conclusion:** G2.4.10 local-only limiter availability/threshold response behavior verified by maintainer. Production failover, authenticated API paths behind deployed proxies, true-browser token-handling, and G2.4.11 trusted client-network attribution are **not** verified. Public signup stays closed. No merged branch or deployment authorized.
