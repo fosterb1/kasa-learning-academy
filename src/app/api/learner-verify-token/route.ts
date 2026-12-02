@@ -45,7 +45,11 @@ export async function POST(request: Request) {
   }
   const decision = await checkLocalAuthRateLimit({ purpose: 'verify-email', account: token })
   if (!decision.allowed) {
-    return Response.json({ message: 'Too many attempts or verification unavailable.' }, { status: 429 })
+    if (decision.reason === 'unavailable') {
+      return Response.json({ message: 'Verification temporarily unavailable.' }, { status: 503 })
+    }
+    return Response.json({ message: 'Too many attempts. Please try again later.' },
+      { status: 429, headers: { 'Retry-After': String(decision.retryAfterSeconds) } })
   }
   try {
     const payload = await getPayload({ config })
