@@ -75,8 +75,11 @@ export async function POST(request: Request) {
   }
   const decision = await checkLocalAuthRateLimit({ purpose: 'signup', account: email })
   if (!decision.allowed) {
+    if (decision.reason === 'unavailable') {
+      return Response.json({ message: 'Registration temporarily unavailable.' }, { status: 503 })
+    }
     return Response.json(
-      { message: 'Too many requests or registration temporarily unavailable.' },
+      { message: 'Too many registration attempts. Please try again later.' },
       { status: 429, headers: { 'Retry-After': String(decision.retryAfterSeconds) } },
     )
   }
