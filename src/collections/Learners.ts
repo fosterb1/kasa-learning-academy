@@ -61,7 +61,10 @@ export const Learners: CollectionConfig = {
       const account = typeof identifier === 'string' ? identifier : undefined
       const decision = await checkLocalAuthRateLimit({ purpose, account })
       if (!decision.allowed) {
-        throw new APIError('Too many requests or authentication temporarily unavailable.', 429)
+        if (decision.reason === 'unavailable') {
+          throw new APIError('Authentication temporarily unavailable.', 503)
+        }
+        throw new APIError('Too many requests. Please try again later.', 429)
       }
       return args
     }],
